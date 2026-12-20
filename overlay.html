@@ -1,0 +1,172 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Dragon Overlay</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font-family:Impact,"Arial Black",sans-serif}
+  canvas,.layer{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+  .banner{position:fixed;left:0;right:0;top:34%;text-align:center;font-size:13vw;letter-spacing:.04em;color:#fff;
+    -webkit-text-stroke:.25vw #000;animation:pop 2.2s ease-out forwards}
+  @keyframes pop{0%{transform:scale(3);opacity:0}12%{transform:scale(1);opacity:1}80%{transform:scale(1.05);opacity:1}100%{transform:scale(1.2);opacity:0}}
+  .toast{position:fixed;left:50%;bottom:8vh;display:flex;gap:1.2vw;align-items:center;padding:1.2vw 2.4vw;border-radius:5vw;
+    background:#14151fee;border:.25vw solid #ffd23f;color:#fff;font:700 2.2vw "Segoe UI",sans-serif;white-space:nowrap;animation:toast 4s ease forwards}
+  .toast b{font-size:3.4vw}.toast small{display:block;color:#ffd23f;font-size:1.3vw}
+  @keyframes toast{0%{transform:translate(-50%,200%)}10%,88%{transform:translate(-50%,0)}100%{transform:translate(-50%,200%)}}
+  .damage{box-shadow:inset 0 0 14vw 4vw #e3001bcc;animation:fade 1s ease-out forwards}
+  @keyframes fade{to{opacity:0}}
+  .quake{box-shadow:inset 0 0 0 1.5vw #ff8c00;animation:quake .08s linear infinite}
+  @keyframes quake{0%{transform:translate(1vw,.6vw)}33%{transform:translate(-.8vw,-1vw)}66%{transform:translate(.5vw,-.4vw)}}
+  .glitch div{position:absolute;left:0;width:100%;mix-blend-mode:screen}
+  #combo{position:fixed;right:4vw;top:8vh;font-size:6vw;color:#3dfcff;-webkit-text-stroke:.15vw #000;text-align:right}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="combo"></div>
+<script src="config.js"></script>
+<script src="link.js"></script>
+<script src="hud.js"></script>
+<script src="extras.js"></script>
+<script>
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+let W, H, parts = [], modes = {}, combo = 0, comboTimer, dirty = false;
+const resize = () => { W = canvas.width = innerWidth; H = canvas.height = innerHeight; };
+addEventListener("resize", resize); resize();
+const rnd = (a, b) => a + Math.random() * (b - a);
+const COLORS = ["#ff2e88", "#3dfcff", "#ffd23f", "#7cff4f", "#a45cff"];
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+/* ---------- sounds, synthesized so no files are needed ---------- */
+let audio;
+function tone(freq, start, len, type = "square", end = freq) {
+  audio = audio || new AudioContext();
+  audio.resume();
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + start;
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  o.frequency.exponentialRampToValueAtTime(end, t + len);
+  g.gain.setValueAtTime(0.12, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + len);
+}
+const arpeggio = (notes, step = 0.09) => notes.forEach((n, i) => tone(n, i * step, 0.25));
+
+/* ---------- helpers ---------- */
+function add(el, ms) { document.body.appendChild(el); setTimeout(() => el.remove(), ms); return el; }
+function div(cls, text) { const d = document.createElement("div"); d.className = cls; if (text) d.textContent = text; return d; }
+function banner(text, color) { const b = add(div("banner", text), 2200); b.style.textShadow = `0 0 3vw ${color}, .6vw .6vw 0 ${color}`; b.style.fontSize = Math.min(13, 160 / text.length) + "vw"; }
+function burst(x, y, n, color) {
+  for (let i = 0; i < n; i++) {
+    const a = rnd(0, Math.PI * 2), s = rnd(2, 11);
+    parts.push({ kind: "spark", x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, g: 0.12, life: rnd(40, 80), size: rnd(3, 7), color });
+  }
+}
+
+/* ---------- effects ---------- */
+const FX = {
+  confetti() {
+    for (let i = 0; i < 260; i++) parts.push({ kind: "confetti", x: rnd(0, W), y: rnd(-H, 0), vx: rnd(-2, 2), vy: rnd(2, 6), g: 0.03, life: 400, size: rnd(7, 15), color: pick(COLORS), spin: rnd(0, 6) });
+    arpeggio([523, 659, 784]);
+  },
+  coins() {
+    for (let i = 0; i < 90; i++) parts.push({ kind: "coin", x: rnd(0, W), y: rnd(-H, 0), vx: 0, vy: rnd(3, 7), g: 0.1, life: 300, size: rnd(12, 24), spin: rnd(0, 6) });
+    for (let i = 0; i < 8; i++) { tone(988, i * 0.12, 0.08); tone(1319, i * 0.12 + 0.06, 0.15); }
+  },
+  fireworks() {
+    for (let i = 0; i < 7; i++) setTimeout(() => {
+      burst(rnd(W * 0.1, W * 0.9), rnd(H * 0.1, H * 0.6), 90, pick(COLORS));
+      tone(220, 0, 0.3, "sawtooth", 50);
+    }, i * 320);
+  },
+  hype() { banner("HYPE!", "#ff2e88"); burst(W / 2, H / 2, 160, "#ff2e88"); arpeggio([392, 523, 659, 784, 1047], 0.07); },
+  gg() { banner("GG", "#3dfcff"); arpeggio([784, 659, 784, 1047], 0.13); },
+  victory() { banner("VICTORY!", "#ffd23f"); FX.confetti(); arpeggio([523, 523, 523, 698, 880], 0.15); },
+  ko() { banner("K.O.", "#e3001b"); add(div("layer damage"), 1000); tone(300, 0, 0.9, "sawtooth", 40); },
+  levelup() { banner("LEVEL UP!", "#7cff4f"); burst(W / 2, H * 0.45, 120, "#7cff4f"); arpeggio([262, 330, 392, 523, 659, 784], 0.08); },
+  damage() { add(div("layer damage"), 1000); tone(160, 0, 0.25, "sawtooth", 60); },
+  quake() { add(div("layer quake"), 900); tone(70, 0, 0.9, "sawtooth", 35); },
+  glitch() {
+    const root = div("layer glitch"); add(root, 900);
+    const timer = setInterval(() => {
+      root.innerHTML = "";
+      for (let i = 0; i < 14; i++) {
+        const s = document.createElement("div");
+        s.style.cssText = `top:${rnd(0, 100)}%;height:${rnd(0.3, 6)}%;background:${pick(COLORS)};opacity:${rnd(0.3, 0.8)};transform:translateX(${rnd(-20, 20)}%)`;
+        root.appendChild(s);
+      }
+      tone(rnd(100, 2000), 0, 0.05);
+    }, 70);
+    setTimeout(() => clearInterval(timer), 850);
+  },
+  combo() {
+    const el = document.getElementById("combo");
+    el.textContent = `COMBO x${++combo}`;
+    el.animate([{ transform: "scale(1.6)" }, { transform: "scale(1)" }], 200);
+    tone(300 + Math.min(combo, 30) * 40, 0, 0.12);
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => { combo = 0; el.textContent = ""; }, 5000);
+  },
+  achievement(text) {
+    const t = div("toast"), icon = document.createElement("b"), body = document.createElement("span"), label = document.createElement("small");
+    icon.textContent = "\u{1F3C6}";
+    label.textContent = "ACHIEVEMENT UNLOCKED";
+    body.append(label, document.createTextNode(text || "Still Alive"));
+    t.append(icon, body); add(t, 4000);
+    arpeggio([880, 1175, 1568], 0.1);
+  },
+  message(text) { banner(text || "LET'S GO!", "#a45cff"); arpeggio([440, 880]); },
+  // toggles: stay on until pressed again
+  rain() { modes.rain = !modes.rain; },
+  speed() { modes.speed = !modes.speed; },
+  clear() {
+    parts = []; modes = {}; combo = 0; clearTimeout(comboTimer);
+    document.getElementById("combo").textContent = "";
+    document.querySelectorAll(".banner,.toast,.layer").forEach((e) => e.remove());
+  }
+};
+
+/* ---------- animation loop ---------- */
+function frame() {
+  if (!dirty && !parts.length && !modes.rain && !modes.speed) return requestAnimationFrame(frame);
+  ctx.clearRect(0, 0, W, H);
+  dirty = parts.length > 0 || modes.rain || modes.speed;
+  if (modes.rain) for (let i = 0; i < 4; i++) parts.push({ kind: "code", x: Math.floor(rnd(0, W / 22)) * 22, y: -20, vx: 0, vy: rnd(7, 14), g: 0, life: 200, size: 22 });
+  if (modes.speed) {
+    ctx.strokeStyle = "#ffffffaa";
+    for (let i = 0; i < 40; i++) {
+      const a = rnd(0, Math.PI * 2), r = Math.hypot(W, H) / 2, inner = rnd(0.55, 0.85);
+      ctx.lineWidth = rnd(1, 5); ctx.beginPath();
+      ctx.moveTo(W / 2 + Math.cos(a) * r, H / 2 + Math.sin(a) * r);
+      ctx.lineTo(W / 2 + Math.cos(a) * r * inner, H / 2 + Math.sin(a) * r * inner);
+      ctx.stroke();
+    }
+  }
+  parts = parts.filter((p) => --p.life > 0 && p.y < H + 40);
+  for (const p of parts) {
+    p.x += p.vx; p.y += p.vy; p.vy += p.g;
+    if (p.kind === "confetti") {
+      p.spin += 0.15; ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, p.size * Math.abs(Math.cos(p.spin)), p.size * 0.6);
+    } else if (p.kind === "coin") {
+      p.spin += 0.12; const w = p.size * Math.max(0.15, Math.abs(Math.cos(p.spin)));
+      ctx.fillStyle = "#ffd23f"; ctx.strokeStyle = "#a86f00"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, w, p.size, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (p.kind === "code") {
+      ctx.fillStyle = "#3dff6e"; ctx.font = "20px monospace";
+      ctx.fillText(String.fromCharCode(0x30a0 + Math.floor(rnd(0, 90))), p.x, p.y);
+    } else {
+      ctx.globalAlpha = Math.min(1, p.life / 30); ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size / 2, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+frame();
+
+function play(effect) { if (Object.hasOwn(window.EXTRAS, effect.name)) return window.EXTRAS[effect.name](effect); if (effect.name === "hud" || effect.name === "showchat") return window.HUD_TOGGLE(effect.name, !!effect.on); if (Object.hasOwn(FX, effect.name)) FX[effect.name](effect.text); }
+connectOBS({ onEffect: play });
+</script>
+</body>
+</html>
